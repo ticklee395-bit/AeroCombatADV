@@ -1,0 +1,22 @@
+AERO COMBAT ADV — BUILD STATUS
+
+Target: M5Stack Cardputer ADV / ESP32-S3
+Launcher target: M5Launcher SD app install (.bin application image)
+
+Source and scene-preview files are included in this archive.
+
+IMPORTANT: No flashable firmware.bin was built in this environment. It has no PlatformIO,
+ESP-IDF or Xtensa ESP32-S3 compiler installed, and outbound package-server access is not
+available. The C++ source was syntax-checked using a local mock of the M5Cardputer/Arduino
+headers, but this is not a substitute for a real PlatformIO build or an on-device test.
+
+To build on a machine with PlatformIO and internet/package access:
+  1. Open this folder in PlatformIO.
+  2. Run: pio run -e cardputer-adv
+  3. Use: .pio/build/cardputer-adv/firmware.bin
+  4. Copy the application image to a FAT32 SD card.
+  5. In M5Launcher, open SD, select the .bin, then choose Install.
+
+The three PNGs in screenshots/ are local software-rendered 3D preview frames at 960x540,
+not captures from a physical Cardputer ADV. They are raster screenshots from the local
+scene-preview renderer and were not made with an AI image generator.
