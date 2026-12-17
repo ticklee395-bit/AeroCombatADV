@@ -1,0 +1,35 @@
+
+name: Build AeroCombat ADV
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out game source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+
+      - name: Compile for Cardputer ADV
+        run: pio run -e cardputer-adv
+
+      - name: Upload firmware binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: AeroCombatADV-firmware
+          path: .pio/build/cardputer-adv/firmware.bin
+          if-no-files-found: error
+          retention-days: 14
