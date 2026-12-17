@@ -320,13 +320,18 @@ static void spawnWorld() {
 }
 
 static void updatePlayer(float dt) {
-  float throttleRate=0.35f;
-  if(keyDown('w')) player.throttle=clampf(player.throttle+throttleRate*dt,0,1);
-  if(keyDown('s')) player.throttle=clampf(player.throttle-throttleRate*dt,0,1);
+  const float throttleRate=0.35f;
+  // User-requested Cardputer ADV controls: P/L throttle, E/S pitch, A/D roll.
+  if(keyDown('p')) player.throttle=clampf(player.throttle+throttleRate*dt,0,1);
+  if(keyDown('l')) player.throttle=clampf(player.throttle-throttleRate*dt,0,1);
   float speed=len(player.vel);
   float rollInput=(keyDown('a')?1.0f:0.0f)-(keyDown('d')?1.0f:0.0f);
-  float pitchInput=(keyDown('i')?1.0f:0.0f)-(keyDown('k')?1.0f:0.0f);
-  float yawInput=(keyDown('l')?1.0f:0.0f)-(keyDown('j')?1.0f:0.0f);
+  // Positive pitch rotates the nose down in this coordinate system.
+  float pitchInput=(keyDown('e')?1.0f:0.0f)-(keyDown('s')?1.0f:0.0f);
+  // J/K remain available for optional rudder/yaw control.
+  float yawInput=(keyDown('k')?1.0f:0.0f)-(keyDown('j')?1.0f:0.0f);
+  const bool wheelBrake=keyDown('b');
+  const bool airBrake=keyDown('h');
   player.roll=clampf(player.roll+rollInput*1.55f*dt,-1.22f,1.22f);
   player.roll=approach(player.roll,0, (fabsf(rollInput)<0.1f?0.34f:0.04f)*dt);
   player.pitch=clampf(player.pitch+pitchInput*0.78f*dt,-0.62f,0.68f);
@@ -336,11 +341,19 @@ static void updatePlayer(float dt) {
   float lift=(speed*speed*0.0017f)*(1.0f+player.flap*0.28f);
   if(player.gear>0.5f) lift*=0.86f;
   float thrust=player.throttle*42.0f;
-  float drag=0.012f*speed+player.gear*7.0f+player.flap*5.0f;
+  // H deploys aerodynamic speed brakes; B applies wheel braking near the ground.
+  float drag=0.012f*speed+player.gear*7.0f+player.flap*5.0f+(airBrake?28.0f:0.0f);
   V3 f=forwardOf(player), u=upOf(player);
   V3 accel=add(mul(f,thrust-drag),mul(u,lift-12.0f));
   accel.y-=9.5f+stall*22.0f;
   player.vel=add(player.vel,mul(accel,dt));
+  float heightAboveGround=player.pos.y-groundAt(player.pos.x,player.pos.z);
+  if(wheelBrake && gearDown && heightAboveGround<18.0f) {
+    // Strongly slow horizontal movement while rolling on or just above a runway.
+    float brakeFactor=clampf(1.0f-2.8f*dt,0.0f,1.0f);
+    player.vel.x*=brakeFactor;
+    player.vel.z*=brakeFactor;
+  }
   float maxSpeed=245.0f;
   if(len(player.vel)>maxSpeed) player.vel=mul(norm(player.vel),maxSpeed);
   player.vel=mul(player.vel,clampf(1.0f-0.012f*dt,0.96f,1.0f));
@@ -504,7 +517,9 @@ static void drawHUD() {
   frame.fillRect(0,SH-13,SW,13,0x0000);
   snprintf(b,sizeof(b),"C CHAFF:%d  X %s  M MENU  V CAM",chaffStock,missileRadar?"RADAR":"IR");
   frame.drawString(b,3,SH-11,1);
-  snprintf(b,sizeof(b),"MSL:%d  FLP:%s  GEAR:%s  SCORE:%d",missileStock,flapsDown?"DN":"UP",gearDown?"DN":"UP",score);
+  snprintf(b,sizeof(b),"MSL:%d FLP:%s G:%s B:%s H:%s",missileStock,
+           flapsDown?"DN":"UP",gearDown?"DN":"UP",
+           keyDown('b')?"ON":"OFF",keyDown('h')?"ON":"OFF");
   frame.drawString(b,3,SH-22,1);
 }
 static void drawCockpit() {
@@ -534,13 +549,14 @@ static void drawMenu() {
     frame.setTextColor(i==menuRow?0xFFFF:0xBDF7); frame.drawString(row,23,yy+i*16,1);
   }
   frame.setTextColor(0x07E0);
-  frame.drawString("ENTER SELECT   ,/. MOVE   A/D CHANGE",12,115,1);
-  frame.drawString("W/S THR  A/D ROLL  I/K PITCH  X MSL",17,125,1);
+  frame.drawString("ENTER / SPACE / G0 = START",28,115,1);
+  frame.drawString(",/. MOVE   A/D CHANGE   M BACK",25,125,1);
 }
 
 static void menuInput() {
-  if(keyPressed('.')||keyPressed('s')) menuRow=(menuRow+1)%4;
-  if(keyPressed(',')||keyPressed('w')) menuRow=(menuRow+3)%4;
+  // Use ,/. for menu movement so S remains the in-flight pitch-up control.
+  if(keyPressed('.') || keys.down) menuRow=(menuRow+1)%4;
+  if(keyPressed(',') || keys.up) menuRow=(menuRow+3)%4;
   if(keyPressed('a')) {
     if(menuRow==0)modeIndex=(modeIndex+2)%3;
     if(menuRow==1)planeIndex=(planeIndex+planeCount-1)%planeCount;
@@ -551,8 +567,11 @@ static void menuInput() {
     if(menuRow==1)planeIndex=(planeIndex+1)%planeCount;
     if(menuRow==2)difficulty=(difficulty+1)%3;
   }
-  bool enter=keys.enter;
-  if(enter && menuRow==3) spawnWorld();
+  // Accept the keyboard Enter key, Space, or the Cardputer ADV top G0 button.
+  bool confirm=keys.enter || keys.space || M5Cardputer.BtnA.wasPressed();
+  // Confirm always launches with the currently selected mode, aircraft and difficulty.
+  // This makes the ADV's OK/G0 button useful immediately, even before moving to START.
+  if(confirm) spawnWorld();
   if(keyPressed('m')||keys.del||keys.esc) { if(gameStarted)menuOpen=false; }
 }
 static void renderScene() {
@@ -577,7 +596,8 @@ static void renderScene() {
 void setup() {
   auto cfg=M5.config();
   M5Cardputer.begin(cfg,true);
-  M5Cardputer.Display.setRotation(1);
+  // Cardputer and Cardputer ADV use rotation 0 for the native 240x135 landscape panel.
+  M5Cardputer.Display.setRotation(0);
   M5Cardputer.Display.setBrightness(160);
   frame.setColorDepth(16);
   frame.createSprite(SW,SH);
